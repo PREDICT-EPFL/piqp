@@ -49,7 +49,7 @@ void configure(Solver& solver, bool scale_cost = false)
 
 TEST(DenseDerivativeTest, FiniteDifferences)
 {
-    for (unsigned int seed : {1, 2, 3, 4, 5})
+    for (unsigned int seed : {1u, 2u, 3u, 4u, 5u})
     {
         SCOPED_TRACE("seed " + std::to_string(seed));
         std::pair<dense::Model<T>, rand::ActiveSet> qp = make_qp(seed);
@@ -61,7 +61,7 @@ TEST(DenseDerivativeTest, FiniteDifferences)
 
 TEST(DenseDerivativeTest, AdjointIdentity)
 {
-    for (unsigned int seed : {1, 2, 3})
+    for (unsigned int seed : {1u, 2u, 3u})
     {
         SCOPED_TRACE("seed " + std::to_string(seed));
         DenseSolver<T> solver;

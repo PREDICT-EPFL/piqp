@@ -137,13 +137,13 @@ void assert_dual_infeasibility_certificate(const piqp::sparse::Model<T, I>& mode
     piqp::Vec<T> Gx = model.G * x;
     for (Eigen::Index i = 0; i < Gx.rows(); i++)
     {
-        if (model.h_l(i) > -PIQP_INF) ASSERT_GE(Gx(i), -tol);
-        if (model.h_u(i) < PIQP_INF) ASSERT_LE(Gx(i), tol);
+        if (model.h_l(i) > -PIQP_INF) { ASSERT_GE(Gx(i), -tol); }
+        if (model.h_u(i) < PIQP_INF) { ASSERT_LE(Gx(i), tol); }
     }
     for (Eigen::Index i = 0; i < x.rows(); i++)
     {
-        if (model.x_l(i) > -PIQP_INF) ASSERT_GE(x(i), -tol);
-        if (model.x_u(i) < PIQP_INF) ASSERT_LE(x(i), tol);
+        if (model.x_l(i) > -PIQP_INF) { ASSERT_GE(x(i), -tol); }
+        if (model.x_u(i) < PIQP_INF) { ASSERT_LE(x(i), tol); }
     }
 }
 

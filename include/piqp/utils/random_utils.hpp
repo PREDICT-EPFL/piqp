@@ -355,8 +355,8 @@ std::pair<Model, ActiveSet> qp_with_known_active_set(const MatP& P, const MatA& 
     auto uniform = []() { return T(uniform_dist()(gen())); };
 
     // finite bounds, and active bound: -1 lower, 1 upper, 0 none
-    std::vector<bool> h_l_finite(m), h_u_finite(m), x_l_finite(n), x_u_finite(n);
-    std::vector<int> G_active(m), x_active(n);
+    Vec<bool> h_l_finite(m), h_u_finite(m), x_l_finite(n), x_u_finite(n);
+    Vec<int> G_active(m), x_active(n);
     // orthonormal basis of the rows of A and the active constraint gradients
     Mat<T> Q(n, 0);
     auto add_to_basis = [&](const Vec<T>& a, T min_residual) {
@@ -378,15 +378,15 @@ std::pair<Model, ActiveSet> qp_with_known_active_set(const MatP& P, const MatA& 
     };
     for (isize i = 0; i < m; i++) {
         T u = uniform();
-        h_l_finite[i] = (u >= T(0.1) && u < T(0.4)) || u >= T(0.7);
-        h_u_finite[i] = u >= T(0.4);
-        G_active[i] = sample_active(h_l_finite[i], h_u_finite[i], G_dense.row(i).transpose());
+        h_l_finite(i) = (u >= T(0.1) && u < T(0.4)) || u >= T(0.7);
+        h_u_finite(i) = u >= T(0.4);
+        G_active(i) = sample_active(h_l_finite(i), h_u_finite(i), G_dense.row(i).transpose());
     }
     for (isize i = 0; i < n; i++) {
         T u = uniform();
-        x_l_finite[i] = u < bounds_perc / 3 || (u >= 2 * bounds_perc / 3 && u < bounds_perc);
-        x_u_finite[i] = u >= bounds_perc / 3 && u < bounds_perc;
-        x_active[i] = sample_active(x_l_finite[i], x_u_finite[i], Vec<T>::Unit(n, i));
+        x_l_finite(i) = u < bounds_perc / 3 || (u >= 2 * bounds_perc / 3 && u < bounds_perc);
+        x_u_finite(i) = u >= bounds_perc / 3 && u < bounds_perc;
+        x_active(i) = sample_active(x_l_finite(i), x_u_finite(i), Vec<T>::Unit(n, i));
     }
 
     Vec<T> x = vector_rand<T>(n);
@@ -397,17 +397,17 @@ std::pair<Model, ActiveSet> qp_with_known_active_set(const MatP& P, const MatA& 
     ActiveSet active_set;
     Vec<T> h_l(m), h_u(m), z_l = Vec<T>::Zero(m), z_u = Vec<T>::Zero(m);
     for (isize i = 0; i < m; i++) {
-        h_l(i) = h_l_finite[i] ? Gx(i) - margin() : -inf;
-        h_u(i) = h_u_finite[i] ? Gx(i) + margin() : inf;
-        if (G_active[i] < 0) { h_l(i) = Gx(i); z_l(i) = margin(); active_set.h_l.push_back(i); }
-        if (G_active[i] > 0) { h_u(i) = Gx(i); z_u(i) = margin(); active_set.h_u.push_back(i); }
+        h_l(i) = h_l_finite(i) ? Gx(i) - margin() : -inf;
+        h_u(i) = h_u_finite(i) ? Gx(i) + margin() : inf;
+        if (G_active(i) < 0) { h_l(i) = Gx(i); z_l(i) = margin(); active_set.h_l.push_back(i); }
+        if (G_active(i) > 0) { h_u(i) = Gx(i); z_u(i) = margin(); active_set.h_u.push_back(i); }
     }
     Vec<T> x_l(n), x_u(n), z_bl = Vec<T>::Zero(n), z_bu = Vec<T>::Zero(n);
     for (isize i = 0; i < n; i++) {
-        x_l(i) = x_l_finite[i] ? x(i) - margin() : -inf;
-        x_u(i) = x_u_finite[i] ? x(i) + margin() : inf;
-        if (x_active[i] < 0) { x_l(i) = x(i); z_bl(i) = margin(); active_set.x_l.push_back(i); }
-        if (x_active[i] > 0) { x_u(i) = x(i); z_bu(i) = margin(); active_set.x_u.push_back(i); }
+        x_l(i) = x_l_finite(i) ? x(i) - margin() : -inf;
+        x_u(i) = x_u_finite(i) ? x(i) + margin() : inf;
+        if (x_active(i) < 0) { x_l(i) = x(i); z_bl(i) = margin(); active_set.x_l.push_back(i); }
+        if (x_active(i) > 0) { x_u(i) = x(i); z_bu(i) = margin(); active_set.x_u.push_back(i); }
     }
 
     // stationarity P x + c + A^T y + G^T (z_u - z_l) + z_bu - z_bl = 0 and primal feasibility A x = b
