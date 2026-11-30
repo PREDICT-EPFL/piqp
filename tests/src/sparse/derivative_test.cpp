@@ -178,7 +178,7 @@ TEST_P(SparseDerivativeTest, NoSideEffectsOnSolve)
 
 TEST_P(SparseDerivativeTest, FiniteDifferences)
 {
-    for (unsigned int seed : {1, 2, 3, 4, 5})
+    for (unsigned int seed : {1u, 2u, 3u, 4u, 5u})
     {
         SCOPED_TRACE("seed " + std::to_string(seed));
         std::pair<sparse::Model<T, I>, rand::ActiveSet> qp = make_qp(seed);
@@ -196,7 +196,7 @@ TEST_P(SparseDerivativeTest, FiniteDifferences)
 
 TEST_P(SparseDerivativeTest, AdjointIdentity)
 {
-    for (unsigned int seed : {1, 2, 3})
+    for (unsigned int seed : {1u, 2u, 3u})
     {
         SCOPED_TRACE("seed " + std::to_string(seed));
         SparseSolver<T, I> solver;

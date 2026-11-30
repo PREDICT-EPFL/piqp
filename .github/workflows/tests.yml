@@ -24,17 +24,19 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
         with:
           submodules: 'recursive'
 
       - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
 
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: conda-incubator/setup-miniconda@v4
         with:
           # pinned, conda init fails on Windows with 26.9.4-0 (conda-forge/miniforge#913)
           miniforge-version: 26.7.2-0
           channels: conda-forge
+          conda-remove-defaults: true
           activate-environment: piqp
 
       - name: Install dependencies

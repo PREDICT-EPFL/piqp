@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Fix infinite bounds becoming finite after updating only `h_l` or only `h_u`, which could stall the solver (regression in 0.8.0) [#52](https://github.com/PREDICT-EPFL/piqp/pull/52)
+
 ## [0.8.0] - 2026-11-23
 
 ### Added

@@ -405,7 +405,7 @@ octave_value run_jvp(Solver& solver, const octave_value_list& args)
     return octave_value(ov_struct);
 }
 
-DEFUN_DLD(piqp_oct, args, nargout, "")
+DEFUN_DLD(piqp_oct, args, nargout, "-*- texinfo -*-\n@deftypefn {} {} piqp_oct (@dots{})\nInternal MEX interface of PIQP. Use the @code{piqp} class instead.\n@end deftypefn")
 {
     if (args.length() < 1 || !args(0).is_string()) {
         error("First input should be a command string.");

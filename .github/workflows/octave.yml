@@ -21,7 +21,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
 
@@ -53,18 +53,15 @@ jobs:
 
       - name: Upload artifact
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: piqp-octave
           path: ./interfaces/octave/piqp-octave.tar.gz
 
       - name: Upload tarballs
         if: runner.os == 'Linux' && github.event_name == 'release' && github.event.action == 'published'
-        uses: actions/upload-release-asset@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./interfaces/octave/piqp-octave.tar.gz
-          asset_name: piqp-octave-${{ github.event.release.tag_name }}.tar.gz
-          asset_content_type: application/gzip
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp ./interfaces/octave/piqp-octave.tar.gz ./piqp-octave-${{ github.event.release.tag_name }}.tar.gz
+          gh release upload "${{ github.event.release.tag_name }}" ./piqp-octave-${{ github.event.release.tag_name }}.tar.gz

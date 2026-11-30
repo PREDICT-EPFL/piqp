@@ -453,6 +453,33 @@ TEST(DenseSolverTest, InfinityBoundsUpdate)
     EXPECT_NEAR(solver.result().s_u(4), 0.5, 1e-6);
 }
 
+// bounds which are not updated keep their infinite entries through the unscaling and rescaling in update()
+TEST(DenseSolverTest, InfinityBoundsPartialUpdate)
+{
+    rand::seed(1);
+    dense::Model<T> qp_model = rand::dense_strongly_convex_qp<T>(30, 10, 60);
+
+    DenseSolver<T> solver;
+    solver.setup(qp_model.P, qp_model.c, qp_model.A, qp_model.b, qp_model.G, qp_model.h_l, qp_model.h_u, qp_model.x_l, qp_model.x_u);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+
+    auto expect_same_as_setup = [&]() {
+        ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+        DenseSolver<T> solver_setup;
+        solver_setup.setup(qp_model.P, qp_model.c, qp_model.A, qp_model.b, qp_model.G, qp_model.h_l, qp_model.h_u, qp_model.x_l, qp_model.x_u);
+        ASSERT_EQ(solver_setup.solve(), Status::PIQP_SOLVED);
+        EXPECT_LT((solver.result().x - solver_setup.result().x).norm(), 1e-6);
+    };
+
+    qp_model.h_u.array() += T(0.1);
+    solver.update(piqp::nullopt, piqp::nullopt, piqp::nullopt, piqp::nullopt, piqp::nullopt, piqp::nullopt, qp_model.h_u);
+    expect_same_as_setup();
+
+    qp_model.h_l.array() -= T(0.1);
+    solver.update(piqp::nullopt, piqp::nullopt, piqp::nullopt, piqp::nullopt, piqp::nullopt, qp_model.h_l);
+    expect_same_as_setup();
+}
+
 TEST(DenseSolverTest, CopyConstructor)
 {
     isize dim = 20;

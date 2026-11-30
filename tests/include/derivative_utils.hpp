@@ -137,7 +137,7 @@ void expect_symmetric_values(const piqp::SparseMat<T, I>& P)
         {
             for (typename piqp::SparseMat<T, I>::InnerIterator it_t(P, it.row()); it_t; ++it_t)
             {
-                if (it_t.row() == it.col()) EXPECT_NEAR(it_t.value(), it.value(), 1e-12);
+                if (it_t.row() == it.col()) { EXPECT_NEAR(it_t.value(), it.value(), 1e-12); }
             }
         }
     }
@@ -639,14 +639,14 @@ void run_finite_difference_test(Solver& solver, const Model& model, const piqp::
     // infinite bounds and disabled rows have zero gradients
     for (piqp::isize i = 0; i < model.G.rows(); i++)
     {
-        if (model.h_l(i) <= -PIQP_INF) EXPECT_EQ(g.h_l(i), T(0)) << "h_l " << i;
-        if (model.h_u(i) >= PIQP_INF) EXPECT_EQ(g.h_u(i), T(0)) << "h_u " << i;
-        if (model.h_l(i) <= -PIQP_INF && model.h_u(i) >= PIQP_INF) EXPECT_EQ(g.G.row(i).norm(), T(0)) << "G " << i;
+        if (model.h_l(i) <= -PIQP_INF) { EXPECT_EQ(g.h_l(i), T(0)) << "h_l " << i; }
+        if (model.h_u(i) >= PIQP_INF) { EXPECT_EQ(g.h_u(i), T(0)) << "h_u " << i; }
+        if (model.h_l(i) <= -PIQP_INF && model.h_u(i) >= PIQP_INF) { EXPECT_EQ(g.G.row(i).norm(), T(0)) << "G " << i; }
     }
     for (piqp::isize i = 0; i < model.P.rows(); i++)
     {
-        if (model.x_l(i) <= -PIQP_INF) EXPECT_EQ(g.x_l(i), T(0)) << "x_l " << i;
-        if (model.x_u(i) >= PIQP_INF) EXPECT_EQ(g.x_u(i), T(0)) << "x_u " << i;
+        if (model.x_l(i) <= -PIQP_INF) { EXPECT_EQ(g.x_l(i), T(0)) << "x_l " << i; }
+        if (model.x_u(i) >= PIQP_INF) { EXPECT_EQ(g.x_u(i), T(0)) << "x_u " << i; }
     }
 
     for (const OutputField<T>& f : output_fields<T>())
