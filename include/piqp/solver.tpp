@@ -299,15 +299,18 @@ void SolverBase<T, I, Preconditioner, MatrixType>::update_impl(const optional<CM
     if (h_u.has_value() && h_u->size() != m_data.m) { piqp_eprint("h_u has wrong dimensions\n"); return; }
     if (G.has_value() || h_l.has_value() || h_u.has_value())
     {
-        // Disabled rows hold the replacement bounds -1 <= 0 x <= 1. Restore their infinite bounds, such that
-        // bounds which are not updated stay infinite, and disable them again, which also zeros updated G rows.
+        // Bounds which are not updated are set again from m_data, so every bound that is not finite has to be
+        // exactly infinite: unscale_data also scales infinite bounds, and round-off can make them look finite,
+        // and disabled rows hold the replacement bounds -1 <= 0 x <= 1. Disabling them again also zeros updated G rows.
+        isize i_l = 0, i_u = 0;
         for (isize i = 0; i < m_data.m; i++)
         {
-            if (m_data.G_row_disabled(i))
-            {
-                m_data.h_l(i) = -PIQP_INF;
-                m_data.h_u(i) = PIQP_INF;
-            }
+            bool h_l_finite = i_l < m_data.n_h_l && m_data.h_l_idx(i_l) == i;
+            bool h_u_finite = i_u < m_data.n_h_u && m_data.h_u_idx(i_u) == i;
+            if (h_l_finite) { i_l++; }
+            if (h_u_finite) { i_u++; }
+            if (!h_l_finite || m_data.G_row_disabled(i)) { m_data.h_l(i) = -PIQP_INF; }
+            if (!h_u_finite || m_data.G_row_disabled(i)) { m_data.h_u(i) = PIQP_INF; }
         }
         m_data.set_h_l(h_l.has_value() ? h_l : optional<CVecRef<T>>(m_data.h_l));
         m_data.set_h_u(h_u.has_value() ? h_u : optional<CVecRef<T>>(m_data.h_u));

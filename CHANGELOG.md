@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `update()` with only `h_u` (or only `h_l`) no longer turns the infinite entries of the other bound into finite bounds of about 1e30 through the rescaling round-off, which made the solve fail with the maximum number of iterations, e.g. in CVXPY with `warm_start=True` (regression in 0.8.0)
+
 ## [0.8.0] - 2026-11-23
 
 ### Added
