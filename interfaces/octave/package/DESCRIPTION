@@ -1,6 +1,6 @@
 name: piqp
-version: 0.8.0
-date: 2026-11-05
+version: 0.8.1
+date: 2026-11-30
 author: Roland Schwan <roland.schwan@epfl.ch>
 maintainer: Roland Schwan <roland.schwan@epfl.ch>
 title: PIQP - An Proximal Interior Point Quadratic Programming solver
