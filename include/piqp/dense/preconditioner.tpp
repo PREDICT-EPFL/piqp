@@ -194,8 +194,16 @@ void RuizEquilibration<T>::scale_data(Data<T>& data, bool reuse_prev_scaling, bo
         PIQP_TRACY_ZoneScopedN("piqp::RuizEquilibration::scale_data::bounds");
         // scale bounds
         data.b.array() *= delta.segment(n, p).array();
-        data.h_l.array() *= delta.tail(m).array();
-        data.h_u.array() *= delta.tail(m).array();
+        for (isize i = 0; i < data.n_h_l; i++)
+        {
+            Eigen::Index idx = data.h_l_idx(i);
+            data.h_l(idx) *= delta(n + p + idx);
+        }
+        for (isize i = 0; i < data.n_h_u; i++)
+        {
+            Eigen::Index idx = data.h_u_idx(i);
+            data.h_u(idx) *= delta(n + p + idx);
+        }
         for (isize i = 0; i < data.n_x_l; i++)
         {
             data.x_l(i) *= delta_b(data.x_l_idx(i));
@@ -231,8 +239,16 @@ void RuizEquilibration<T>::unscale_data(Data<T>& data)
 
     // unscale bounds
     data.b.array() *= delta_inv.segment(n, p).array();
-    data.h_l.array() *= delta_inv.tail(m).array();
-    data.h_u.array() *= delta_inv.tail(m).array();
+    for (isize i = 0; i < data.n_h_l; i++)
+    {
+        Eigen::Index idx = data.h_l_idx(i);
+        data.h_l(idx) *= delta_inv(n + p + idx);
+    }
+    for (isize i = 0; i < data.n_h_u; i++)
+    {
+        Eigen::Index idx = data.h_u_idx(i);
+        data.h_u(idx) *= delta_inv(n + p + idx);
+    }
     for (isize i = 0; i < data.n_x_l; i++)
     {
         data.x_l(i) *= delta_b_inv(data.x_l_idx(i));

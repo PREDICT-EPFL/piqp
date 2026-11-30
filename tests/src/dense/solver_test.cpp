@@ -453,7 +453,7 @@ TEST(DenseSolverTest, InfinityBoundsUpdate)
     EXPECT_NEAR(solver.result().s_u(4), 0.5, 1e-6);
 }
 
-// bounds which are not updated keep their infinite entries, which the preconditioner scales as well
+// bounds which are not updated keep their infinite entries through the unscaling and rescaling in update()
 TEST(DenseSolverTest, InfinityBoundsPartialUpdate)
 {
     rand::seed(1);
