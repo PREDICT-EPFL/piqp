@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `sparse_multistage`: setup and every update of `A` or `G` took time quadratic in the number of stages, which dominated long horizons; both are now linear
+
 ## [0.8.1]
 
 ### Fixed

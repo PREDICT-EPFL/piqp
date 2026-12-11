@@ -27,6 +27,8 @@
 #include "piqp/sparse/multistage_kkt.hpp"
 #include "piqp/utils/tracy.hpp"
 
+#include <algorithm>
+
 namespace piqp
 {
 
@@ -649,6 +651,16 @@ template<typename T, typename I>
 template<bool init>
 void MultistageKKT<T, I>::transpose_to_block_mat(const SparseMat<T, I>& sAT, bool store_transpose, BlockMat<I>& A_block)
 {
+    // Block holding column j. The blocks are contiguous, so their ends increase and a binary search finds it;
+    // a linear scan from the first block for every row made the setup and every update of A or G quadratic in
+    // the number of blocks. As before, the search stops at block N - 2, the last block before the arrow.
+    auto find_block = [this](I j) -> std::size_t {
+        std::size_t n_search = block_info.size() >= 2 ? block_info.size() - 2 : 0;
+        auto first = block_info.begin();
+        auto it = std::partition_point(first, first + static_cast<std::ptrdiff_t>(n_search),
+                                       [j](const BlockInfo<I>& b) { return b.start + b.diag_size <= j; });
+        return static_cast<std::size_t>(it - first);
+    };
     Vec<I>& block_fill_counter = A_block.tmp;
 
     std::size_t N = block_info.size();
@@ -680,9 +692,8 @@ void MultistageKKT<T, I>::transpose_to_block_mat(const SparseMat<T, I>& sAT, boo
             if (A_row_it)
             {
                 I j = A_row_it.index();
-                std::size_t block_index = 0;
                 // find the corresponding block
-                while (block_info[block_index].start + block_info[block_index].diag_size <= j && block_index + 1 < N - 1) { block_index++; }
+                std::size_t block_index = find_block(j);
                 A_block.block_row_sizes(Eigen::Index(block_index))++;
             }
         }
@@ -712,7 +723,7 @@ void MultistageKKT<T, I>::transpose_to_block_mat(const SparseMat<T, I>& sAT, boo
         {
             I j = A_row_it.index();
             // find the corresponding block
-            while (block_info[block_index].start + block_info[block_index].diag_size <= j && block_index + 1 < N - 1) { block_index++; }
+            block_index = find_block(j);
             block_i = block_fill_counter(Eigen::Index(block_index))++;
             if (init) {
                 A_block.perm[i] = block_row_acc[Eigen::Index(block_index)] + block_i;

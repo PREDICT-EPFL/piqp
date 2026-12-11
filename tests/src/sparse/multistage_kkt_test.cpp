@@ -172,6 +172,100 @@ TEST(BlocksparseStageKKTTest, UpdateData)
     test_solve_multiply(data, settings_multistage, settings_sparse, kkt_multistage, kkt_sparse);
 }
 
+// A long horizon: many stages coupled to their neighbours, plus a few global variables. Every row of A
+// and G has to be assigned to its block, at setup and again after an update of the data.
+TEST(BlocksparseStageKKTTest, LongHorizonUpdateData)
+{
+#ifndef PIQP_HAS_BLASFEO
+    GTEST_SKIP() << "BLASFEO not available";
+#endif
+    const isize N = 2000;  // stages
+    const isize nx = 3;    // variables per stage
+    const isize ng = 2;    // global variables, last
+    const isize n = N * nx + ng;
+
+    std::vector<Eigen::Triplet<T, I>> P_trip, A_trip, G_trip;
+    for (isize k = 0; k < N; k++) {
+        for (isize i = 0; i < nx; i++) {
+            isize r = k * nx + i;
+            P_trip.emplace_back(r, r, 4);
+            for (isize j = i + 1; j < nx; j++) P_trip.emplace_back(r, k * nx + j, rand::uniform_dist()(rand::gen()) - 0.5);
+            if (k + 1 < N) P_trip.emplace_back(r, (k + 1) * nx + i, 0.5 * (rand::uniform_dist()(rand::gen()) - 0.5));
+            P_trip.emplace_back(r, N * nx + (r % ng), 0.1 * (rand::uniform_dist()(rand::gen()) - 0.5));
+        }
+        if (k + 1 < N) {
+            // dynamics: x_{k+1, i} = x_{k, i} + a x_{k, i+1}
+            for (isize i = 0; i < nx; i++) {
+                isize row = k * nx + i;
+                A_trip.emplace_back(row, (k + 1) * nx + i, 1);
+                A_trip.emplace_back(row, k * nx + i, -1);
+                A_trip.emplace_back(row, k * nx + (i + 1) % nx, rand::uniform_dist()(rand::gen()) - 0.5);
+            }
+        }
+        // two inequalities per stage, the second one also on a global variable
+        G_trip.emplace_back(2 * k, k * nx, 1);
+        G_trip.emplace_back(2 * k + 1, k * nx + 1, 1);
+        G_trip.emplace_back(2 * k + 1, N * nx + (k % ng), 0.5);
+    }
+    for (isize i = 0; i < ng; i++) P_trip.emplace_back(N * nx + i, N * nx + i, 4);
+
+    SparseMat<T, I> P(n, n), A((N - 1) * nx, n), G(2 * N, n);
+    P.setFromTriplets(P_trip.begin(), P_trip.end());
+    A.setFromTriplets(A_trip.begin(), A_trip.end());
+    G.setFromTriplets(G_trip.begin(), G_trip.end());
+    Vec<T> c = rand::vector_rand<T>(n);
+    Vec<T> b = rand::vector_rand<T>(A.rows());
+    Vec<T> h_l = Vec<T>::Constant(G.rows(), -1);
+    Vec<T> h_u = Vec<T>::Constant(G.rows(), 1);
+    Vec<T> x_l = Vec<T>::Constant(n, -std::numeric_limits<T>::infinity());
+    Vec<T> x_u = Vec<T>::Constant(n, std::numeric_limits<T>::infinity());
+    Model<T, I> qp_model(P, c, A, b, G, h_l, h_u, x_l, x_u);
+    Data<T, I> data(qp_model);
+
+    Settings<T> settings_multistage;
+    settings_multistage.kkt_solver = KKTSolver::sparse_multistage;
+    Settings<T> settings_sparse;
+    settings_sparse.kkt_solver = KKTSolver::sparse_ldlt;
+
+    T rho = 0.9;
+    T delta = 1.2;
+    Variables<T> scaling; scaling.resize(data.n, data.p, data.m);
+    scaling.s_l.setConstant(1);
+    scaling.s_u.setConstant(1);
+    scaling.s_bl.setConstant(1);
+    scaling.s_bu.setConstant(1);
+    scaling.z_l.setConstant(1);
+    scaling.z_u.setConstant(1);
+    scaling.z_bl.setConstant(1);
+    scaling.z_bu.setConstant(1);
+
+    KKTSystem<T, I, PIQP_SPARSE> kkt_multistage;
+    kkt_multistage.init(data, settings_multistage);
+    KKTSystem<T, I, PIQP_SPARSE> kkt_sparse;
+    kkt_sparse.init(data, settings_sparse);
+    PIQP_EIGEN_MALLOC_NOT_ALLOWED();
+    kkt_multistage.update_scalings_and_factor(data, settings_multistage, false, rho, delta, scaling);
+    kkt_sparse.update_scalings_and_factor(data, settings_sparse, false, rho, delta, scaling);
+    PIQP_EIGEN_MALLOC_ALLOWED();
+
+    test_solve_multiply(data, settings_multistage, settings_sparse, kkt_multistage, kkt_sparse);
+
+    // new values in the same pattern; P stays diagonally dominant
+    Eigen::Map<Vec<T>>(data.AT.valuePtr(), data.AT.nonZeros()) = rand::vector_rand<T>(data.AT.nonZeros());
+    Eigen::Map<Vec<T>>(data.GT.valuePtr(), data.GT.nonZeros()) = rand::vector_rand<T>(data.GT.nonZeros());
+    data.P_utri *= T(1.5);
+    int update_options = KKTUpdateOptions::KKT_UPDATE_P | KKTUpdateOptions::KKT_UPDATE_A | KKTUpdateOptions::KKT_UPDATE_G;
+
+    PIQP_EIGEN_MALLOC_NOT_ALLOWED();
+    kkt_multistage.update_data(data, update_options);
+    kkt_multistage.update_scalings_and_factor(data, settings_multistage, false, rho, delta, scaling);
+    kkt_sparse.update_data(data, update_options);
+    kkt_sparse.update_scalings_and_factor(data, settings_sparse, false, rho, delta, scaling);
+    PIQP_EIGEN_MALLOC_ALLOWED();
+
+    test_solve_multiply(data, settings_multistage, settings_sparse, kkt_multistage, kkt_sparse);
+}
+
 TEST_P(BlocksparseStageKKTTest, FactorizeSolveSQP)
 {
 #ifndef PIQP_HAS_BLASFEO
