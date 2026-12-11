@@ -10,6 +10,9 @@
 #include "piqp/piqp.hpp"
 #include "piqp/utils/io_utils.hpp"
 #include "piqp/utils/random_utils.hpp"
+#ifdef PIQP_HAS_BLASFEO
+#include "piqp/sparse/multistage_kkt.hpp"
+#endif
 
 #include "gtest/gtest.h"
 
@@ -264,6 +267,146 @@ TEST(BlocksparseStageKKTTest, LongHorizonUpdateData)
     PIQP_EIGEN_MALLOC_ALLOWED();
 
     test_solve_multiply(data, settings_multistage, settings_sparse, kkt_multistage, kkt_sparse);
+}
+
+#ifdef PIQP_HAS_BLASFEO
+class MultistageKKTPatternTester : public MultistageKKT<T, I>
+{
+public:
+    using Base = MultistageKKT<T, I>;
+    using typename Base::RowPattern;
+    using Base::condensed_pattern;
+
+    explicit MultistageKKTPatternTester(const Data<T, I>& data) : Base(data) {}
+
+    // sparsity pattern of P + I + A^T A + G^T G by explicitly forming A^T A and G^T G
+    static RowPattern condensed_pattern_reference(const Data<T, I>& data)
+    {
+        SparseMat<T, I> P_ltri = data.P_utri.transpose();
+        SparseMat<T, I> identity(data.n, data.n);
+        identity.setIdentity();
+        SparseMat<T, I> AtA = (data.AT * data.AT.transpose()).template triangularView<Eigen::Lower>();
+        SparseMat<T, I> GtG = (data.GT * data.GT.transpose()).template triangularView<Eigen::Lower>();
+        SparseMat<T, I> C = P_ltri + identity + AtA + GtG;
+        C.makeCompressed();
+
+        // C is lower triangular and stored in column major,
+        // thus, column i of C corresponds to row i of the upper triangular matrix
+        RowPattern pattern;
+        pattern.outer = Eigen::Map<Vec<I>>(C.outerIndexPtr(), C.outerSize() + 1);
+        pattern.inner = Eigen::Map<Vec<I>>(C.innerIndexPtr(), C.nonZeros());
+        return pattern;
+    }
+
+    std::vector<BlockInfo<I>> block_info_from(const RowPattern& pattern)
+    {
+        this->extract_arrow_structure(pattern);
+        return this->block_info;
+    }
+};
+
+// the block structure has to be the same as with the full pattern of P + I + A^T A + G^T G
+void expect_same_block_structure(const Model<T, I>& model)
+{
+    Data<T, I> data(model);
+    MultistageKKTPatternTester kkt(data);
+
+    MultistageKKTPatternTester::RowPattern pattern = MultistageKKTPatternTester::condensed_pattern(data);
+    MultistageKKTPatternTester::RowPattern pattern_ref = MultistageKKTPatternTester::condensed_pattern_reference(data);
+
+    // the pattern has to be a subset of the full pattern
+    ASSERT_EQ(pattern.outer.rows(), pattern_ref.outer.rows());
+    for (Eigen::Index i = 0; i < data.n; i++)
+    {
+        const I* row_ref = pattern_ref.inner.data();
+        const I* row = pattern.inner.data();
+        ASSERT_TRUE(std::includes(row_ref + pattern_ref.outer[i], row_ref + pattern_ref.outer[i + 1],
+                                  row + pattern.outer[i], row + pattern.outer[i + 1]));
+    }
+
+    std::vector<BlockInfo<I>> blocks = kkt.block_info_from(pattern);
+    std::vector<BlockInfo<I>> blocks_ref = kkt.block_info_from(pattern_ref);
+    ASSERT_EQ(blocks.size(), blocks_ref.size());
+    for (std::size_t i = 0; i < blocks.size(); i++)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(blocks[i].start, blocks_ref[i].start);
+        EXPECT_EQ(blocks[i].diag_size, blocks_ref[i].diag_size);
+        EXPECT_EQ(blocks[i].off_diag_size, blocks_ref[i].off_diag_size);
+    }
+}
+
+// random banded problem with optional global variables at the end
+// and an optional inequality constraint which depends on all variables
+Model<T, I> random_banded_model(isize n, isize p, isize m, isize max_width, isize n_global, bool dense_row)
+{
+    std::mt19937& gen = rand::gen();
+    auto uniform_int = [&](isize lo, isize hi) { return std::uniform_int_distribution<isize>(lo, hi)(gen); };
+    auto coin = [&](double prob) { return rand::uniform_dist()(gen) < prob; };
+
+    std::vector<Eigen::Triplet<T, I>> P_trip, A_trip, G_trip;
+    for (isize i = 0; i < n; i++) {
+        P_trip.emplace_back(I(i), I(i), T(1));
+        isize w = uniform_int(0, max_width);
+        for (isize j = i + 1; j <= (std::min)(i + w, n - 1); j++) {
+            if (coin(0.5)) P_trip.emplace_back(I(i), I(j), T(0.1));
+        }
+        if (n_global > 0 && coin(0.1)) P_trip.emplace_back(I(i), I(n - 1 - uniform_int(0, n_global - 1)), T(0.1));
+    }
+    auto add_constraints = [&](std::vector<Eigen::Triplet<T, I>>& trip, isize rows) {
+        for (isize r = 0; r < rows; r++) {
+            isize lo = uniform_int(0, n - 1);
+            isize hi = (std::min)(lo + uniform_int(0, max_width), n - 1);
+            trip.emplace_back(I(r), I(lo), T(1));
+            for (isize j = lo + 1; j <= hi; j++) {
+                if (coin(0.5)) trip.emplace_back(I(r), I(j), T(1));
+            }
+            if (n_global > 0 && coin(0.2)) trip.emplace_back(I(r), I(n - 1 - uniform_int(0, n_global - 1)), T(1));
+        }
+    };
+    add_constraints(A_trip, p);
+    add_constraints(G_trip, m);
+    if (dense_row) {
+        for (isize j = 0; j < n; j++) G_trip.emplace_back(I(m), I(j), T(1));
+        m++;
+    }
+
+    SparseMat<T, I> P(n, n), A(p, n), G(m, n);
+    P.setFromTriplets(P_trip.begin(), P_trip.end());
+    A.setFromTriplets(A_trip.begin(), A_trip.end());
+    G.setFromTriplets(G_trip.begin(), G_trip.end());
+    Vec<T> inf = Vec<T>::Constant(n, std::numeric_limits<T>::infinity());
+    return Model<T, I>(P, Vec<T>::Zero(n), A, Vec<T>::Zero(p), G, Vec<T>::Constant(m, -1), Vec<T>::Constant(m, 1), -inf, inf);
+}
+
+#endif
+
+TEST(BlocksparseStageKKTTest, ReducedPatternSameBlocksRandom)
+{
+#ifndef PIQP_HAS_BLASFEO
+    GTEST_SKIP() << "BLASFEO not available";
+#else
+    for (int seed = 0; seed < 200; seed++)
+    {
+        SCOPED_TRACE(seed);
+        rand::seed(unsigned(seed));
+        isize n = 20 + seed % 80;
+        isize max_width = 1 + seed % 12;
+        isize n_global = seed % 4;
+        bool dense_row = seed % 7 == 0;
+        expect_same_block_structure(random_banded_model(n, n / 2, n, max_width, n_global, dense_row));
+        if (HasFatalFailure()) return;
+    }
+#endif
+}
+
+TEST_P(BlocksparseStageKKTTest, ReducedPatternSameBlocks)
+{
+#ifndef PIQP_HAS_BLASFEO
+    GTEST_SKIP() << "BLASFEO not available";
+#else
+    expect_same_block_structure(load_sparse_model<T, I>("data/" + GetParam() + ".mat"));
+#endif
 }
 
 TEST_P(BlocksparseStageKKTTest, FactorizeSolveSQP)
