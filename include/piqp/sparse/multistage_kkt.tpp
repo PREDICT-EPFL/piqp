@@ -626,7 +626,6 @@ void MultistageKKT<T, I>::extract_arrow_structure(const RowPattern& C)
 
     // merge blocks which are split in two
     // this doesn't change the flops, but reduces the number of kernel calls
-    // in a single pass, erasing inside the loop made the setup quadratic in the number of blocks
     std::size_t n_merged = 0;
     for (std::size_t i = 0; i < block_info.size(); i++) {
         BlockInfo<I> block = block_info[i];
@@ -735,11 +734,11 @@ template<typename T, typename I>
 template<bool init>
 void MultistageKKT<T, I>::transpose_to_block_mat(const SparseMat<T, I>& sAT, bool store_transpose, BlockMat<I>& A_block)
 {
-    // Block holding column j. The blocks are contiguous, so their ends increase and a binary search finds it;
-    // a linear scan from the first block for every row made the setup and every update of A or G quadratic in
-    // the number of blocks. As before, the search stops at block N - 2, the last block before the arrow.
+    // Finds the block containing column j. The blocks are contiguous, i.e., the block ends are increasing,
+    // thus, we can use a binary search (O(N log(N)) instead of O(N^2) for entire algorithm).
+    // Columns in the arrow are assigned to the last block before the arrow, i.e. block[N-2].
     auto find_block = [this](I j) -> std::size_t {
-        std::size_t n_search = block_info.size() >= 2 ? block_info.size() - 2 : 0;
+        std::size_t n_search = block_info.size() - 2; // don't have to test block N-2
         auto first = block_info.begin();
         auto it = std::partition_point(first, first + static_cast<std::ptrdiff_t>(n_search),
                                        [j](const BlockInfo<I>& b) { return b.start + b.diag_size <= j; });
