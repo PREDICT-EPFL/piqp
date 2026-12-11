@@ -545,15 +545,18 @@ void MultistageKKT<T, I>::extract_arrow_structure(const Data<T, I>& data)
 
     // merge blocks which are split in two
     // this doesn't change the flops, but reduces the number of kernel calls
-    for (std::size_t i = 0; i < block_info.size() - 1; i++) {
-        if (block_info[i].off_diag_size == block_info[i + 1].diag_size && block_info[i + 1].off_diag_size == 0) {
-            block_info[i].diag_size += block_info[i].off_diag_size;
-            block_info[i].off_diag_size = 0;
-            auto iter = block_info.begin();
-            std::advance(iter, i + 1);
-            block_info.erase(iter);
+    // in a single pass, erasing inside the loop made the setup quadratic in the number of blocks
+    std::size_t n_merged = 0;
+    for (std::size_t i = 0; i < block_info.size(); i++) {
+        BlockInfo<I> block = block_info[i];
+        if (i + 1 < block_info.size() && block.off_diag_size == block_info[i + 1].diag_size && block_info[i + 1].off_diag_size == 0) {
+            block.diag_size += block.off_diag_size;
+            block.off_diag_size = 0;
+            i++;
         }
+        block_info[n_merged++] = block;
     }
+    block_info.resize(n_merged);
 
     // last block corresponds to corner block of arrow
     block_info.push_back({current_block_info.diag_block_start, current_block_info.arrow_width, 0});
