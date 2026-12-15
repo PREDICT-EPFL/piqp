@@ -27,6 +27,8 @@
 #include "piqp/sparse/multistage_kkt.hpp"
 #include "piqp/utils/tracy.hpp"
 
+#include <algorithm>
+
 namespace piqp
 {
 
@@ -392,18 +394,101 @@ usize MultistageKKT<T, I>::flops_potrf(size_t n)
 }
 
 template<typename T, typename I>
+typename MultistageKKT<T, I>::RowPattern MultistageKKT<T, I>::condensed_pattern(const Data<T, I>& data)
+{
+    PIQP_TRACY_ZoneScopedN("piqp::MultistageKKT::condensed_pattern");
+
+    // We only need the sparsity pattern of the upper triangular part of P + I + A^T A + G^T G.
+    // Instead of forming A^T A and G^T G, all entries of a row of A or G are assigned to the
+    // row of its first entry. The remaining entries are already covered by the block or the
+    // arrow when the analysis reaches them, and thus, don't change the block structure.
+    Eigen::Index n = data.n;
+    RowPattern C;
+    C.outer.resize(n + 1);
+    C.outer.setZero();
+
+    // First pass is to determine the number of entries per row
+    for (Eigen::Index i = 0; i < n; i++)
+    {
+        // diagonal
+        C.outer[i + 1]++;
+        // column i of P_utri corresponds to the entries (k, i), k <= i
+        for (typename SparseMat<T, I>::InnerIterator P_it(data.P_utri, i); P_it; ++P_it) {
+            C.outer[P_it.index() + 1]++;
+        }
+    }
+    for (const SparseMat<T, I>* sMT : {&data.AT, &data.GT})
+    {
+        // iterating over a csc transposed matrix corresponds
+        // to iterating over the rows of the non-transposed matrix
+        for (Eigen::Index r = 0; r < sMT->outerSize(); r++)
+        {
+            typename SparseMat<T, I>::InnerIterator M_row_it(*sMT, r);
+            if (M_row_it)
+            {
+                for (I row = M_row_it.index(); M_row_it; ++M_row_it) {
+                    C.outer[row + 1]++;
+                }
+            }
+        }
+    }
+    for (Eigen::Index i = 0; i < n; i++) {
+        C.outer[i + 1] += C.outer[i];
+    }
+
+    // In the second pass, we fill the column indices
+    C.inner.resize(C.outer[n]);
+    Vec<I> row_fill_counter = C.outer.head(n);
+    for (Eigen::Index i = 0; i < n; i++)
+    {
+        C.inner[row_fill_counter[i]++] = I(i);
+        for (typename SparseMat<T, I>::InnerIterator P_it(data.P_utri, i); P_it; ++P_it) {
+            C.inner[row_fill_counter[P_it.index()]++] = I(i);
+        }
+    }
+    for (const SparseMat<T, I>* sMT : {&data.AT, &data.GT})
+    {
+        for (Eigen::Index r = 0; r < sMT->outerSize(); r++)
+        {
+            typename SparseMat<T, I>::InnerIterator M_row_it(*sMT, r);
+            if (M_row_it)
+            {
+                for (I row = M_row_it.index(); M_row_it; ++M_row_it) {
+                    C.inner[row_fill_counter[row]++] = M_row_it.index();
+                }
+            }
+        }
+    }
+
+    // sort the rows and remove duplicates
+    I nnz = 0;
+    for (Eigen::Index i = 0; i < n; i++)
+    {
+        I* row_begin = C.inner.data() + C.outer[i];
+        I* row_end = C.inner.data() + C.outer[i + 1];
+        std::sort(row_begin, row_end);
+        row_end = std::unique(row_begin, row_end);
+        C.outer[i] = nnz;
+        nnz = I(std::copy(row_begin, row_end, C.inner.data() + nnz) - C.inner.data());
+    }
+    C.outer[n] = nnz;
+    C.inner.conservativeResize(nnz);
+
+    return C;
+}
+
+template<typename T, typename I>
 void MultistageKKT<T, I>::extract_arrow_structure(const Data<T, I>& data)
+{
+    extract_arrow_structure(condensed_pattern(data));
+}
+
+template<typename T, typename I>
+void MultistageKKT<T, I>::extract_arrow_structure(const RowPattern& C)
 {
     PIQP_TRACY_ZoneScopedN("piqp::MultistageKKT::extract_arrow_structure");
 
-    // build condensed KKT structure for analysis
-    SparseMat<T, I> P_ltri = data.P_utri.transpose();
-    SparseMat<T, I> identity;
-    identity.resize(data.n, data.n);
-    identity.setIdentity();
-    SparseMat<T, I> AtA_sp = (data.AT * data.AT.transpose()).template triangularView<Eigen::Lower>();
-    SparseMat<T, I> GtG_sp = (data.GT * data.GT.transpose()).template triangularView<Eigen::Lower>();
-    SparseMat<T, I> C = P_ltri + identity + AtA_sp + GtG_sp;
+    block_info.clear();
 
     struct block_structure_info {
         I prev_diag_block_size = 0;
@@ -421,19 +506,17 @@ void MultistageKKT<T, I>::extract_arrow_structure(const Data<T, I>& data)
     // flop count corresponding to arrow width factorization only with syrk operations
     usize flops_arrow_normalized_syrk = 0;
 
-    // Since C is lower triangular and stored in column major,
-    // the iterations corresponds to iterating over the rows
-    // of the transpose, i.e., the upper triangular matrix.
-    Eigen::Index n = C.outerSize();
+    // iterate over the rows of the upper triangular matrix sparsity pattern
+    Eigen::Index n = C.outer.rows() - 1;
     for (Eigen::Index i = 0; i < n; i++)
     {
         auto get_next_block_structure = [&](I row, const block_structure_info& current_info)
         {
             block_structure_info next_info = current_info;
 
-            for (typename SparseMat<T, I>::InnerIterator C_utri_row_it(C, row); C_utri_row_it; ++C_utri_row_it)
+            for (I k = C.outer[row]; k < C.outer[row + 1]; k++)
             {
-                I col = C_utri_row_it.index();
+                I col = C.inner[k];
 
                 if (col >= next_info.diag_block_start && col + next_info.arrow_width < n) {
                     // current block size
@@ -543,15 +626,17 @@ void MultistageKKT<T, I>::extract_arrow_structure(const Data<T, I>& data)
 
     // merge blocks which are split in two
     // this doesn't change the flops, but reduces the number of kernel calls
-    for (std::size_t i = 0; i < block_info.size() - 1; i++) {
-        if (block_info[i].off_diag_size == block_info[i + 1].diag_size && block_info[i + 1].off_diag_size == 0) {
-            block_info[i].diag_size += block_info[i].off_diag_size;
-            block_info[i].off_diag_size = 0;
-            auto iter = block_info.begin();
-            std::advance(iter, i + 1);
-            block_info.erase(iter);
+    std::size_t n_merged = 0;
+    for (std::size_t i = 0; i < block_info.size(); i++) {
+        BlockInfo<I> block = block_info[i];
+        if (i + 1 < block_info.size() && block.off_diag_size == block_info[i + 1].diag_size && block_info[i + 1].off_diag_size == 0) {
+            block.diag_size += block.off_diag_size;
+            block.off_diag_size = 0;
+            i++;
         }
+        block_info[n_merged++] = block;
     }
+    block_info.resize(n_merged);
 
     // last block corresponds to corner block of arrow
     block_info.push_back({current_block_info.diag_block_start, current_block_info.arrow_width, 0});
@@ -649,6 +734,16 @@ template<typename T, typename I>
 template<bool init>
 void MultistageKKT<T, I>::transpose_to_block_mat(const SparseMat<T, I>& sAT, bool store_transpose, BlockMat<I>& A_block)
 {
+    // Finds the block containing column j. The blocks are contiguous, i.e., the block ends are increasing,
+    // thus, we can use a binary search (O(N log(N)) instead of O(N^2) for entire algorithm).
+    // Columns in the arrow are assigned to the last block before the arrow, i.e. block[N-2].
+    auto find_block = [this](I j) -> std::size_t {
+        std::size_t n_search = block_info.size() - 2; // don't have to test block N-2
+        auto first = block_info.begin();
+        auto it = std::partition_point(first, first + static_cast<std::ptrdiff_t>(n_search),
+                                       [j](const BlockInfo<I>& b) { return b.start + b.diag_size <= j; });
+        return static_cast<std::size_t>(it - first);
+    };
     Vec<I>& block_fill_counter = A_block.tmp;
 
     std::size_t N = block_info.size();
@@ -680,9 +775,8 @@ void MultistageKKT<T, I>::transpose_to_block_mat(const SparseMat<T, I>& sAT, boo
             if (A_row_it)
             {
                 I j = A_row_it.index();
-                std::size_t block_index = 0;
                 // find the corresponding block
-                while (block_info[block_index].start + block_info[block_index].diag_size <= j && block_index + 1 < N - 1) { block_index++; }
+                std::size_t block_index = find_block(j);
                 A_block.block_row_sizes(Eigen::Index(block_index))++;
             }
         }
@@ -712,7 +806,7 @@ void MultistageKKT<T, I>::transpose_to_block_mat(const SparseMat<T, I>& sAT, boo
         {
             I j = A_row_it.index();
             // find the corresponding block
-            while (block_info[block_index].start + block_info[block_index].diag_size <= j && block_index + 1 < N - 1) { block_index++; }
+            block_index = find_block(j);
             block_i = block_fill_counter(Eigen::Index(block_index))++;
             if (init) {
                 A_block.perm[i] = block_row_acc[Eigen::Index(block_index)] + block_i;

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `sparse_multistage`: the block structure analysis no longer forms `A^T A` and `G^T G`, making it linear in the number of nonzeros
+
+### Fixed
+- `sparse_multistage`: setup and every update of `A` or `G` took time quadratic in the number of stages, which dominated long horizons; both are now linear
+
 ## [0.8.1]
 
 ### Fixed

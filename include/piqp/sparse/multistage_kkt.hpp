@@ -93,7 +93,20 @@ protected:
     // chol(A), C \in R^{n x n}
     usize flops_potrf(size_t n);
 
+    // sparsity pattern of an upper triangular matrix stored row wise,
+    // the column indices of row i are inner[outer[i]], ..., inner[outer[i + 1] - 1] in ascending order
+    struct RowPattern
+    {
+        Vec<I> outer;
+        Vec<I> inner;
+    };
+
+    // sparsity pattern of P + I + A^T A + G^T G used for the block structure analysis
+    static RowPattern condensed_pattern(const Data<T, I>& data);
+
     void extract_arrow_structure(const Data<T, I>& data);
+
+    void extract_arrow_structure(const RowPattern& pattern);
 
     void utri_to_kkt(const SparseMat<T, I>& A_utri, BlockKKT& A_kkt);
 
