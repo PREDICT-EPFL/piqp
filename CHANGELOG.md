@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2]
+
 ### Changed
 - `sparse_multistage`: the block structure analysis no longer forms `A^T A` and `G^T G`, making it linear in the number of nonzeros
 
@@ -200,7 +202,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Initial release of PIQP!
 
-[unreleased]: https://github.com/PREDICT-EPFL/piqp/compare/v0.8.1...HEAD
+[unreleased]: https://github.com/PREDICT-EPFL/piqp/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/PREDICT-EPFL/piqp/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/PREDICT-EPFL/piqp/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/PREDICT-EPFL/piqp/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/PREDICT-EPFL/piqp/compare/v0.6.4...v0.7.0
