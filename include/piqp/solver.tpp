@@ -799,6 +799,7 @@ Status SolverBase<T, I, Preconditioner, MatrixType>::solve_impl()
                 timer.start();
             }
             m_kkt_system.solve(m_data, m_settings, res, step);
+            if (m_settings.compute_timings)
             {
                 T kkt_solve_time = timer.stop();
                 m_result.info.kkt_solve_time += kkt_solve_time;
@@ -879,6 +880,7 @@ Status SolverBase<T, I, Preconditioner, MatrixType>::solve_impl()
             }
             // since there are no inequalities we can take full steps
             m_kkt_system.solve(m_data, m_settings, res, step);
+            if (m_settings.compute_timings)
             {
                 T kkt_solve_time = timer.stop();
                 m_result.info.kkt_solve_time += kkt_solve_time;
