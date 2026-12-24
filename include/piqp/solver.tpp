@@ -9,6 +9,7 @@
 #ifndef PIQP_SOLVER_TPP
 #define PIQP_SOLVER_TPP
 
+#include <algorithm>
 #include <cstdio>
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
@@ -231,6 +232,30 @@ void SolverBase<T, I, Preconditioner, MatrixType>::update_impl(const optional<CM
         return;
     }
 
+    // Check the whole update before anything is changed: a refused update leaves the solver as it was.
+    // The new values of a sparse matrix are written into its sparsity pattern of the setup.
+    if (P.has_value())
+    {
+        if (P->rows() != m_data.n || P->cols() != m_data.n) { piqp_eprint("P has wrong dimensions\n"); return; }
+        if (!same_pattern_P(*P)) { piqp_eprint("P has a different sparsity pattern than in setup\n"); return; }
+    }
+    if (A.has_value())
+    {
+        if (A->rows() != m_data.p || A->cols() != m_data.n) { piqp_eprint("A has wrong dimensions\n"); return; }
+        if (!same_pattern_A(*A)) { piqp_eprint("A has a different sparsity pattern than in setup\n"); return; }
+    }
+    if (G.has_value())
+    {
+        if (G->rows() != m_data.m || G->cols() != m_data.n) { piqp_eprint("G has wrong dimensions\n"); return; }
+        if (!same_pattern_G(*G)) { piqp_eprint("G has a different sparsity pattern than in setup\n"); return; }
+    }
+    if (c.has_value() && c->size() != m_data.n) { piqp_eprint("c has wrong dimensions\n"); return; }
+    if (b.has_value() && b->size() != m_data.p) { piqp_eprint("b has wrong dimensions\n"); return; }
+    if (h_l.has_value() && h_l->size() != m_data.m) { piqp_eprint("h_l has wrong dimensions\n"); return; }
+    if (h_u.has_value() && h_u->size() != m_data.m) { piqp_eprint("h_u has wrong dimensions\n"); return; }
+    if (x_l.has_value() && x_l->size() != m_data.n) { piqp_eprint("x_l has wrong dimensions\n"); return; }
+    if (x_u.has_value() && x_u->size() != m_data.n) { piqp_eprint("x_u has wrong dimensions\n"); return; }
+
     // The G rows of disabled constraints are zeroed, i.e., G has to be passed to enable them again.
     if (!G.has_value() && (h_l.has_value() || h_u.has_value()))
     {
@@ -264,39 +289,26 @@ void SolverBase<T, I, Preconditioner, MatrixType>::update_impl(const optional<CM
 
     if (P.has_value())
     {
-        if (P->rows() != m_data.n || P->cols() != m_data.n) { piqp_eprint("P has wrong dimensions\n"); return; }
-        if (!update_P(*P)) { return; }
+        update_P(*P);
         update_options |= KKTUpdateOptions::KKT_UPDATE_P;
     }
 
     if (A.has_value())
     {
-        if (A->rows() != m_data.p || A->cols() != m_data.n) { piqp_eprint("A has wrong dimensions\n"); return; }
-        if (!update_A(*A)) { return; }
+        update_A(*A);
         update_options |= KKTUpdateOptions::KKT_UPDATE_A;
     }
 
     if (G.has_value())
     {
-        if (G->rows() != m_data.m || G->cols() != m_data.n) { piqp_eprint("G has wrong dimensions\n"); return; }
-        if (!update_G(*G)) { return; }
+        update_G(*G);
         update_options |= KKTUpdateOptions::KKT_UPDATE_G;
     }
 
-    if (c.has_value())
-    {
-        if (c->size() != m_data.n) { piqp_eprint("c has wrong dimensions\n"); return; }
-        m_data.c = *c;
-    }
+    if (c.has_value()) { m_data.c = *c; }
 
-    if (b.has_value())
-    {
-        if (b->size() != m_data.p) { piqp_eprint("b has wrong dimensions\n"); return; }
-        m_data.b = *b;
-    }
+    if (b.has_value()) { m_data.b = *b; }
 
-    if (h_l.has_value() && h_l->size() != m_data.m) { piqp_eprint("h_l has wrong dimensions\n"); return; }
-    if (h_u.has_value() && h_u->size() != m_data.m) { piqp_eprint("h_u has wrong dimensions\n"); return; }
     if (G.has_value() || h_l.has_value() || h_u.has_value())
     {
         // Disabled rows hold the replacement bounds -1 <= 0 x <= 1. Restore their infinite bounds, such that
@@ -314,8 +326,6 @@ void SolverBase<T, I, Preconditioner, MatrixType>::update_impl(const optional<CM
         m_data.disable_inf_constraints();
     }
 
-    if (x_l.has_value() && x_l->size() != m_data.n) { piqp_eprint("x_l has wrong dimensions\n"); return; }
-    if (x_u.has_value() && x_u->size() != m_data.n) { piqp_eprint("x_u has wrong dimensions\n"); return; }
     if (x_l.has_value()) { m_data.set_x_l(x_l); }
     if (x_u.has_value()) { m_data.set_x_u(x_u); }
 
@@ -347,78 +357,144 @@ void SolverBase<T, I, Preconditioner, MatrixType>::update_impl(const optional<CM
 
 namespace detail
 {
-    // Tag dispatch helpers for update_P
+    // Tag dispatch helpers for same_pattern_P: the entries of the upper triangle of P, column by column, have the
+    // rows of P_utri. A dense matrix has no pattern.
     template<typename T, typename I>
-    bool update_P_impl(dense::Data<T>& data, const CMatRef<T>& P, std::integral_constant<int, PIQP_DENSE>)
+    bool same_pattern_P_impl(const dense::Data<T>&, const CMatRef<T>&, std::integral_constant<int, PIQP_DENSE>)
     {
-        data.P_utri = P.template triangularView<Eigen::Upper>();
         return true;
     }
 
     template<typename T, typename I>
-    bool update_P_impl(sparse::Data<T, I>& data, const CSparseMatRef<T, I>& P, std::integral_constant<int, PIQP_SPARSE>)
+    bool same_pattern_P_impl(const sparse::Data<T, I>& data, const CSparseMatRef<T, I>& P, std::integral_constant<int, PIQP_SPARSE>)
     {
         isize n = P.outerSize();
         for (isize j = 0; j < n; j++)
         {
-            isize P_col_nnz = P.outerIndexPtr()[j + 1] - P.outerIndexPtr()[j];
-            isize P_utri_col_nnz = data.P_utri.outerIndexPtr()[j + 1] - data.P_utri.outerIndexPtr()[j];
-            if (P_col_nnz < P_utri_col_nnz) { piqp_eprint("P nonzeros missmatch\n"); return false; }
-            Eigen::Map<Vec<T>>(data.P_utri.valuePtr() + data.P_utri.outerIndexPtr()[j], P_utri_col_nnz) =
-                Eigen::Map<const Vec<T>>(P.valuePtr() + P.outerIndexPtr()[j], P_utri_col_nnz);
+            isize q = data.P_utri.outerIndexPtr()[j];
+            isize q_end = data.P_utri.outerIndexPtr()[j + 1];
+            for (isize k = P.outerIndexPtr()[j]; k < P.outerIndexPtr()[j + 1]; k++)
+            {
+                isize i = P.innerIndexPtr()[k];
+                if (i > j) { continue; }
+                if (q == q_end || data.P_utri.innerIndexPtr()[q] != i) { return false; }
+                q++;
+            }
+            if (q != q_end) { return false; }
         }
         return true;
     }
 
-    // Tag dispatch helpers for update_A
+    // Tag dispatch helpers for same_pattern_A and same_pattern_G: M has the pattern of the transpose of MT, i.e.,
+    // as many entries as MT, each at a position of MT (the columns of MT are sorted, as built by a transpose), such
+    // that transpose_no_allocation(M, MT) writes into the pattern of MT. A dense matrix has no pattern.
     template<typename T, typename I>
-    bool update_A_impl(dense::Data<T>& data, const CMatRef<T>& A, std::integral_constant<int, PIQP_DENSE>)
+    bool same_pattern_transposed_impl(const CMatRef<T>&, const Mat<T>&, std::integral_constant<int, PIQP_DENSE>)
     {
-        data.AT = A.transpose();
         return true;
     }
 
     template<typename T, typename I>
-    bool update_A_impl(sparse::Data<T, I>& data, const CSparseMatRef<T, I>& A, std::integral_constant<int, PIQP_SPARSE>)
+    bool same_pattern_transposed_impl(const CSparseMatRef<T, I>& M, const SparseMat<T, I>& MT, std::integral_constant<int, PIQP_SPARSE>)
     {
-        if (A.nonZeros() != data.AT.nonZeros()) { piqp_eprint("A nonzeros missmatch\n"); return false; }
-        sparse::transpose_no_allocation(A, data.AT);
+        if (M.nonZeros() != MT.nonZeros()) { return false; }
+        isize n = M.outerSize();
+        for (isize j = 0; j < n; j++)
+        {
+            for (isize k = M.outerIndexPtr()[j]; k < M.outerIndexPtr()[j + 1]; k++)
+            {
+                isize i = M.innerIndexPtr()[k];
+                const I* begin = MT.innerIndexPtr() + MT.outerIndexPtr()[i];
+                const I* end = MT.innerIndexPtr() + MT.outerIndexPtr()[i + 1];
+                if (!std::binary_search(begin, end, I(j))) { return false; }
+            }
+        }
         return true;
+    }
+
+    // Tag dispatch helpers for update_P
+    template<typename T, typename I>
+    void update_P_impl(dense::Data<T>& data, const CMatRef<T>& P, std::integral_constant<int, PIQP_DENSE>)
+    {
+        data.P_utri = P.template triangularView<Eigen::Upper>();
+    }
+
+    // writes the entries of the upper triangle of P into P_utri, whose pattern same_pattern_P has checked
+    template<typename T, typename I>
+    void update_P_impl(sparse::Data<T, I>& data, const CSparseMatRef<T, I>& P, std::integral_constant<int, PIQP_SPARSE>)
+    {
+        isize n = P.outerSize();
+        for (isize j = 0; j < n; j++)
+        {
+            isize q = data.P_utri.outerIndexPtr()[j];
+            for (isize k = P.outerIndexPtr()[j]; k < P.outerIndexPtr()[j + 1]; k++)
+            {
+                if (P.innerIndexPtr()[k] <= j) { data.P_utri.valuePtr()[q++] = P.valuePtr()[k]; }
+            }
+        }
+    }
+
+    // Tag dispatch helpers for update_A
+    template<typename T, typename I>
+    void update_A_impl(dense::Data<T>& data, const CMatRef<T>& A, std::integral_constant<int, PIQP_DENSE>)
+    {
+        data.AT = A.transpose();
+    }
+
+    template<typename T, typename I>
+    void update_A_impl(sparse::Data<T, I>& data, const CSparseMatRef<T, I>& A, std::integral_constant<int, PIQP_SPARSE>)
+    {
+        sparse::transpose_no_allocation(A, data.AT);
     }
 
     // Tag dispatch helpers for update_G
     template<typename T, typename I>
-    bool update_G_impl(dense::Data<T>& data, const CMatRef<T>& G, std::integral_constant<int, PIQP_DENSE>)
+    void update_G_impl(dense::Data<T>& data, const CMatRef<T>& G, std::integral_constant<int, PIQP_DENSE>)
     {
         data.GT = G.transpose();
-        return true;
     }
 
     template<typename T, typename I>
-    bool update_G_impl(sparse::Data<T, I>& data, const CSparseMatRef<T, I>& G, std::integral_constant<int, PIQP_SPARSE>)
+    void update_G_impl(sparse::Data<T, I>& data, const CSparseMatRef<T, I>& G, std::integral_constant<int, PIQP_SPARSE>)
     {
-        if (G.nonZeros() != data.GT.nonZeros()) { piqp_eprint("G nonzeros missmatch\n"); return false; }
         sparse::transpose_no_allocation(G, data.GT);
-        return true;
     }
 } // namespace detail
 
 template<typename T, typename I, typename Preconditioner, int MatrixType>
-bool SolverBase<T, I, Preconditioner, MatrixType>::update_P(const CMatRefType& P)
+bool SolverBase<T, I, Preconditioner, MatrixType>::same_pattern_P(const CMatRefType& P)
 {
-    return detail::update_P_impl<T, I>(m_data, P, std::integral_constant<int, MatrixType>{});
+    return detail::same_pattern_P_impl<T, I>(m_data, P, std::integral_constant<int, MatrixType>{});
 }
 
 template<typename T, typename I, typename Preconditioner, int MatrixType>
-bool SolverBase<T, I, Preconditioner, MatrixType>::update_A(const CMatRefType& A)
+bool SolverBase<T, I, Preconditioner, MatrixType>::same_pattern_A(const CMatRefType& A)
 {
-    return detail::update_A_impl<T, I>(m_data, A, std::integral_constant<int, MatrixType>{});
+    return detail::same_pattern_transposed_impl<T, I>(A, m_data.AT, std::integral_constant<int, MatrixType>{});
 }
 
 template<typename T, typename I, typename Preconditioner, int MatrixType>
-bool SolverBase<T, I, Preconditioner, MatrixType>::update_G(const CMatRefType& G)
+bool SolverBase<T, I, Preconditioner, MatrixType>::same_pattern_G(const CMatRefType& G)
 {
-    return detail::update_G_impl<T, I>(m_data, G, std::integral_constant<int, MatrixType>{});
+    return detail::same_pattern_transposed_impl<T, I>(G, m_data.GT, std::integral_constant<int, MatrixType>{});
+}
+
+template<typename T, typename I, typename Preconditioner, int MatrixType>
+void SolverBase<T, I, Preconditioner, MatrixType>::update_P(const CMatRefType& P)
+{
+    detail::update_P_impl<T, I>(m_data, P, std::integral_constant<int, MatrixType>{});
+}
+
+template<typename T, typename I, typename Preconditioner, int MatrixType>
+void SolverBase<T, I, Preconditioner, MatrixType>::update_A(const CMatRefType& A)
+{
+    detail::update_A_impl<T, I>(m_data, A, std::integral_constant<int, MatrixType>{});
+}
+
+template<typename T, typename I, typename Preconditioner, int MatrixType>
+void SolverBase<T, I, Preconditioner, MatrixType>::update_G(const CMatRefType& G)
+{
+    detail::update_G_impl<T, I>(m_data, G, std::integral_constant<int, MatrixType>{});
 }
 
 template<typename T, typename I, typename Preconditioner, int MatrixType>
