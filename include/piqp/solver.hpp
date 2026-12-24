@@ -147,11 +147,17 @@ protected:
                      const optional<CVecRef<T>>& x_l,
                      const optional<CVecRef<T>>& x_u);
 
-    bool update_P(const CMatRefType& P);
+    bool same_pattern_P(const CMatRefType& P);
 
-    bool update_A(const CMatRefType& A);
+    bool same_pattern_A(const CMatRefType& A);
 
-    bool update_G(const CMatRefType& G);
+    bool same_pattern_G(const CMatRefType& G);
+
+    void update_P(const CMatRefType& P);
+
+    void update_A(const CMatRefType& A);
+
+    void update_G(const CMatRefType& G);
 
     void init_workspace();
 

@@ -490,6 +490,109 @@ TEST_P(SparseSolverTest, InfinityBoundsPartialUpdate)
     expect_same_as_setup();
 }
 
+// an update with a matrix of another sparsity pattern, or with an input of wrong dimension, is refused and leaves
+// the problem unchanged, also the data of the matrices passed with it
+TEST_P(SparseSolverTest, RefusedUpdateKeepsProblem)
+{
+    Mat<T> P_dense(2, 2); P_dense << 6, 1,
+                                     1, 4;
+    SparseMat<T, I> P = P_dense.sparseView();
+    Vec<T> c(2); c << -1, -4;
+    Mat<T> G_dense(2, 2); G_dense << 1, 1,
+                                     0, 1;
+    SparseMat<T, I> G = G_dense.sparseView();
+    Vec<T> h_u(2); h_u << 0.5, 1;
+
+    SparseSolver<T, I> solver;
+    solver.settings().kkt_solver = GetParam();
+    solver.setup(P, c, piqp::nullopt, piqp::nullopt, G, piqp::nullopt, h_u);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+    Vec<T> x = solver.result().x;
+
+    auto expect_unchanged = [&]() {
+        ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+        EXPECT_LT((solver.result().x - x).norm(), 1e-6);
+    };
+
+    // P with fewer entries in the upper triangle of a column
+    Mat<T> P_diag_dense(2, 2); P_diag_dense << 6, 0,
+                                               0, 4;
+    SparseMat<T, I> P_diag = P_diag_dense.sparseView();
+    solver.update(P_diag);
+    expect_unchanged();
+
+    // G with as many entries, in rows of 1 and 2 entries instead of 2 and 1
+    Mat<T> G_rows_dense(2, 2); G_rows_dense << 1, 0,
+                                               1, 1;
+    SparseMat<T, I> G_rows = G_rows_dense.sparseView();
+    solver.update(piqp::nullopt, piqp::nullopt, piqp::nullopt, piqp::nullopt, G_rows);
+    expect_unchanged();
+
+    // G with as many entries in each row, in other columns
+    Mat<T> G_cols_dense(2, 2); G_cols_dense << 1,   1,
+                                               -20, 0;
+    SparseMat<T, I> G_cols = G_cols_dense.sparseView();
+    solver.update(piqp::nullopt, piqp::nullopt, piqp::nullopt, piqp::nullopt, G_cols);
+    expect_unchanged();
+
+    // a valid P passed with a c of wrong dimension
+    SparseMat<T, I> P_scaled = (T(2) * P_dense).sparseView();
+    Vec<T> c_wrong(3); c_wrong << 1, 1, 1;
+    solver.update(P_scaled, c_wrong);
+    expect_unchanged();
+
+    // a valid update afterwards gives the solution of the new problem
+    solver.update(P_scaled);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+    SparseSolver<T, I> solver_setup;
+    solver_setup.settings().kkt_solver = GetParam();
+    solver_setup.setup(P_scaled, c, piqp::nullopt, piqp::nullopt, G, piqp::nullopt, h_u);
+    ASSERT_EQ(solver_setup.solve(), Status::PIQP_SOLVED);
+    EXPECT_LT((solver.result().x - solver_setup.result().x).norm(), 1e-6);
+}
+
+// P is updated through its upper triangle: an update has to keep the pattern of the upper triangle of the setup,
+// whether P is given as its upper triangle or in full
+TEST_P(SparseSolverTest, UpdatePUpperTrianglePattern)
+{
+    Mat<T> P_dense(2, 2); P_dense << 6, 1,
+                                     1, 4;
+    Mat<T> P_upper_dense = P_dense.template triangularView<Eigen::Upper>();
+    SparseMat<T, I> P_upper = P_upper_dense.sparseView();
+    SparseMat<T, I> P_full_scaled = (T(2) * P_dense).sparseView();
+    Vec<T> c(2); c << -1, -4;
+    Mat<T> G_dense(2, 2); G_dense << 1, 1,
+                                     0, 1;
+    SparseMat<T, I> G = G_dense.sparseView();
+    Vec<T> h_u(2); h_u << 0.5, 1;
+
+    // the full P with the pattern of the upper triangle of the setup is accepted
+    SparseSolver<T, I> solver;
+    solver.settings().kkt_solver = GetParam();
+    solver.setup(P_upper, c, piqp::nullopt, piqp::nullopt, G, piqp::nullopt, h_u);
+    solver.update(P_full_scaled);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+    SparseSolver<T, I> solver_setup;
+    solver_setup.settings().kkt_solver = GetParam();
+    solver_setup.setup(P_full_scaled, c, piqp::nullopt, piqp::nullopt, G, piqp::nullopt, h_u);
+    ASSERT_EQ(solver_setup.solve(), Status::PIQP_SOLVED);
+    EXPECT_LT((solver.result().x - solver_setup.result().x).norm(), 1e-6);
+
+    // a P with an entry more in the upper triangle than at setup is refused; its values were written into the
+    // pattern of the setup before
+    Mat<T> P_diag_dense(2, 2); P_diag_dense << 6, 0,
+                                               0, 4;
+    SparseMat<T, I> P_diag = P_diag_dense.sparseView();
+    SparseSolver<T, I> solver_diag;
+    solver_diag.settings().kkt_solver = GetParam();
+    solver_diag.setup(P_diag, c, piqp::nullopt, piqp::nullopt, G, piqp::nullopt, h_u);
+    ASSERT_EQ(solver_diag.solve(), Status::PIQP_SOLVED);
+    Vec<T> x_diag = solver_diag.result().x;
+    solver_diag.update(P_full_scaled);
+    ASSERT_EQ(solver_diag.solve(), Status::PIQP_SOLVED);
+    EXPECT_LT((solver_diag.result().x - x_diag).norm(), 1e-6);
+}
+
 TEST_P(SparseSolverTest, CopyConstructor)
 {
     isize dim = 20;

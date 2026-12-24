@@ -480,6 +480,38 @@ TEST(DenseSolverTest, InfinityBoundsPartialUpdate)
     expect_same_as_setup();
 }
 
+// an update with an input of wrong dimension is refused and leaves the problem unchanged, also the data of the
+// matrices passed with it
+TEST(DenseSolverTest, RefusedUpdateKeepsProblem)
+{
+    Mat<T> P(2, 2); P << 6, 1,
+                         1, 4;
+    Vec<T> c(2); c << -1, -4;
+    Mat<T> G(2, 2); G << 1, 1,
+                         0, 1;
+    Vec<T> h_u(2); h_u << 0.5, 1;
+
+    DenseSolver<T> solver;
+    solver.setup(P, c, piqp::nullopt, piqp::nullopt, G, piqp::nullopt, h_u);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+    Vec<T> x = solver.result().x;
+
+    // a valid P passed with a c of wrong dimension
+    Mat<T> P_scaled = T(2) * P;
+    Vec<T> c_wrong(3); c_wrong << 1, 1, 1;
+    solver.update(P_scaled, c_wrong);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+    EXPECT_LT((solver.result().x - x).norm(), 1e-6);
+
+    // a valid update afterwards gives the solution of the new problem
+    solver.update(P_scaled);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+    DenseSolver<T> solver_setup;
+    solver_setup.setup(P_scaled, c, piqp::nullopt, piqp::nullopt, G, piqp::nullopt, h_u);
+    ASSERT_EQ(solver_setup.solve(), Status::PIQP_SOLVED);
+    EXPECT_LT((solver.result().x - solver_setup.result().x).norm(), 1e-6);
+}
+
 TEST(DenseSolverTest, CopyConstructor)
 {
     isize dim = 20;
