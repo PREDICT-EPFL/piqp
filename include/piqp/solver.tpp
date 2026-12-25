@@ -40,6 +40,15 @@ Status SolverBase<T, I, Preconditioner, MatrixType>::solve()
 {
     PIQP_TRACY_ZoneScopedN("piqp::Solver::solve");
 
+    // Without a valid setup, the data and the result may have different dimensions (e.g., after a rejected setup),
+    // i.e., the results must not be unscaled or restored below.
+    if (!m_setup_done)
+    {
+        piqp_eprint("Solver not setup yet\n");
+        m_result.info.status = Status::PIQP_UNSOLVED;
+        return m_result.info.status;
+    }
+
     if (m_settings.verbose)
     {
         piqp_print("----------------------------------------------------------\n");
@@ -142,6 +151,10 @@ void SolverBase<T, I, Preconditioner, MatrixType>::setup_impl(const CMatRefType&
         setup_timer.start();
     }
 
+    // The data, workspace and KKT system are resized below. Until all of them are set up again, the solver must not
+    // be used, otherwise a rejected re-setup would let solve() or update() run on buffers of the previous dimensions.
+    m_setup_done = false;
+
     m_data.resize(P.rows(), A.has_value() ? A->rows() : 0, G.has_value() ? G->rows() : 0);
 
     m_derivatives_ready = false;
@@ -198,7 +211,6 @@ void SolverBase<T, I, Preconditioner, MatrixType>::setup_impl(const CMatRefType&
 
     if (!m_kkt_system.init(m_data, m_settings))
     {
-        m_setup_done = false;
         return;
     }
 
@@ -449,13 +461,6 @@ void SolverBase<T, I, Preconditioner, MatrixType>::init_workspace()
 template<typename T, typename I, typename Preconditioner, int MatrixType>
 Status SolverBase<T, I, Preconditioner, MatrixType>::solve_impl()
 {
-    if (!m_setup_done)
-    {
-        piqp_eprint("Solver not setup yet\n");
-        m_result.info.status = Status::PIQP_UNSOLVED;
-        return m_result.info.status;
-    }
-
     if (!m_settings.verify_settings())
     {
         m_result.info.status = Status::PIQP_INVALID_SETTINGS;
