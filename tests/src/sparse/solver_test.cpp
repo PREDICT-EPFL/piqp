@@ -545,6 +545,37 @@ TEST_P(SparseSolverTest, MoveConstructor)
     expect_results_identical(solver2.result(), reference.result());
 }
 
+TEST_P(SparseSolverTest, RejectedSetupInvalidatesSolver)
+{
+    SparseMat<T, I> P = Mat<T>::Identity(2, 2).sparseView();
+    Vec<T> c(2); c << -1, -1;
+
+    SparseSolver<T, I> solver;
+    solver.settings().kkt_solver = GetParam();
+    solver.setup(P, c);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+
+    // a rejected first setup
+    {
+        SparseSolver<T, I> fresh;
+        fresh.settings().kkt_solver = GetParam();
+        Vec<T> c_wrong(3); c_wrong << -1, -1, -1;
+        fresh.setup(P, c_wrong);
+        EXPECT_EQ(fresh.solve(), Status::PIQP_UNSOLVED);
+    }
+
+    // c has the wrong size for a 3x3 P, i.e., the re-setup is rejected
+    SparseMat<T, I> P_new = Mat<T>::Identity(3, 3).sparseView();
+    solver.setup(P_new, c);
+    EXPECT_EQ(solver.solve(), Status::PIQP_UNSOLVED);
+
+    // a valid setup makes the solver usable again
+    Vec<T> c_new(3); c_new << -1, -1, -1;
+    solver.setup(P_new, c_new);
+    ASSERT_EQ(solver.solve(), Status::PIQP_SOLVED);
+    EXPECT_NEAR(solver.result().x(2), 1, 1e-8);
+}
+
 INSTANTIATE_TEST_SUITE_P(
     KKTSolver,
     SparseSolverTest,
