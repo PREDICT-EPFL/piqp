@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- `solve()` after a rejected `setup()` returns `PIQP_UNSOLVED` instead of accessing memory out of bounds
+- `solve()` after a rejected `setup()` returns `PIQP_UNSOLVED` instead of accessing memory out of bounds [#58](https://github.com/PREDICT-EPFL/piqp/pull/58)
 
 ## [0.8.2]
 
