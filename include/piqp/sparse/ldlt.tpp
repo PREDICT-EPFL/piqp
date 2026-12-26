@@ -156,12 +156,22 @@ void LDLt<T, I>::lsolve(Vec<T>& x)
 
     isize n = x.rows();
     eigen_assert(n == L_cols.rows() - 1 && "vector dimension missmatch!");
+    const I* L_cols_ptr = L_cols.data();
+    const I* L_ind_ptr = L_ind.data();
+    const T* L_vals_ptr = L_vals.data();
+    T* x_ptr = x.data();
+
     for (isize j = 0; j < n; j++)
     {
-        isize p2 = L_cols[j + 1];
-        for (isize p = L_cols[j]; p < p2; p++)
+        isize p = L_cols_ptr[j];
+        isize p2 = L_cols_ptr[j + 1];
+        if (p < p2)
         {
-            x[L_ind[p]] -= L_vals[p] * x[j];
+            const T xj = x_ptr[j];
+            for (; p < p2; p++)
+            {
+                x_ptr[L_ind_ptr[p]] -= L_vals_ptr[p] * xj;
+            }
         }
     }
 }
@@ -183,12 +193,39 @@ void LDLt<T, I>::ltsolve(Vec<T>& x)
 
     isize n = x.rows();
     eigen_assert(n == L_cols.rows() - 1 && "vector dimension missmatch!");
+    const I* L_cols_ptr = L_cols.data();
+    const I* L_ind_ptr = L_ind.data();
+    const T* L_vals_ptr = L_vals.data();
+    T* x_ptr = x.data();
+
     for (isize j = n - 1; j >= 0; j--)
     {
-        isize p2 = L_cols[j + 1];
-        for (isize p = L_cols[j]; p < p2; p++)
+        isize p = L_cols_ptr[j];
+        isize p2 = L_cols_ptr[j + 1];
+        if (p < p2)
         {
-            x[j] -= L_vals[p] * x[L_ind[p]];
+            T acc = x_ptr[j];
+            if (p2 - p >= 4)
+            {
+                T s0 = T(0);
+                T s1 = T(0);
+                T s2 = T(0);
+                T s3 = T(0);
+                isize p_end4 = p2 - 3;
+                for (; p < p_end4; p += 4)
+                {
+                    s0 += L_vals_ptr[p] * x_ptr[L_ind_ptr[p]];
+                    s1 += L_vals_ptr[p + 1] * x_ptr[L_ind_ptr[p + 1]];
+                    s2 += L_vals_ptr[p + 2] * x_ptr[L_ind_ptr[p + 2]];
+                    s3 += L_vals_ptr[p + 3] * x_ptr[L_ind_ptr[p + 3]];
+                }
+                acc -= (s0 + s1) + (s2 + s3);
+            }
+            for (; p < p2; p++)
+            {
+                acc -= L_vals_ptr[p] * x_ptr[L_ind_ptr[p]];
+            }
+            x_ptr[j] = acc;
         }
     }
 }
